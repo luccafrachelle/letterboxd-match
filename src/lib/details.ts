@@ -3,18 +3,19 @@
 // 2) Wikidata guarda el identificador de Letterboxd (propiedad P6127): de ahí sale el artículo
 //    exacto de Wikipedia y su imagen. Se consulta de a lotes;
 // 3) si Wikidata no la tiene, búsqueda por título en Wikipedia.
+import { sharedCache } from './cache.ts';
 import type { CommonFilm } from './compare.ts';
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php';
 const SPARQL = 'https://query.wikidata.org/sparql';
 const HEADERS = { 'User-Agent': 'letterboxd-match/1.0 (https://github.com/luccafrachelle/letterboxd-match)' };
-const TTL_MS = 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60;
 const CONCURRENCY = 8;
 /** Máximo de títulos por consulta que acepta la API de Wikipedia. */
 const BATCH = 50;
 
-/** Solo se guardan los posters encontrados: un "no encontré" puede ser una falla pasajera. */
-const cache = new Map<string, { at: number; url: string }>();
+/** Por link de la peli. Solo se guardan los posters encontrados: un "no encontré" puede ser una falla pasajera. */
+const posterCache = sharedCache<string>('poster-v1');
 
 const fetchWithTimeout = (url: string, init: RequestInit = {}, ms = 6000) =>
   fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
@@ -79,7 +80,7 @@ interface Facts {
   director: string | null;
 }
 
-const factsCache = new Map<string, { at: number; facts: Facts }>();
+const factsCache = sharedCache<Facts>('facts-v1');
 
 async function queryFacts(slugs: string[]): Promise<Map<string, Facts>> {
   // Duración: solo valores en minutos (Q7727). "mul" es la etiqueta común a todos los idiomas.
@@ -98,7 +99,7 @@ async function queryFacts(slugs: string[]): Promise<Map<string, Facts>> {
     method: 'POST',
     headers: { Accept: 'application/sparql-results+json' },
     body: new URLSearchParams({ query }),
-  }, 10000);
+  }, 3500);
   const rows: Record<string, { value: string } | undefined>[] = data?.results?.bindings ?? [];
   const out = new Map<string, Facts>();
   for (const slug of slugs) {
@@ -116,19 +117,17 @@ async function queryFacts(slugs: string[]): Promise<Map<string, Facts>> {
   return out;
 }
 
-/** Datos de Wikidata por slug de Letterboxd. Si no responde, las pelis quedan sin datos y no se guarda nada. */
+/** Datos de Wikidata por slug de Letterboxd. Suele tardar 1 s, pero a veces no contesta: se reintenta una vez. Si no responde, las pelis quedan sin datos y no se guarda nada. */
 async function filmFacts(slugs: string[]): Promise<Map<string, Facts>> {
-  const out = new Map<string, Facts>();
-  for (const s of slugs) {
-    const hit = factsCache.get(s);
-    if (hit && Date.now() - hit.at < TTL_MS) out.set(s, hit.facts);
-  }
+  const out = await factsCache.getMany(slugs);
   await mapLimit(chunks(slugs.filter((s) => !out.has(s)), 150), async (batch) => {
     try {
-      for (const [slug, facts] of await queryFacts(batch)) {
+      const found = await queryFacts(batch).catch(() => queryFacts(batch));
+      await Promise.all([...found].map(([slug, facts]) => {
         out.set(slug, facts);
-        factsCache.set(slug, { at: Date.now(), facts });
-      }
+        // Lo que falta puede completarse en Wikidata: se vuelve a mirar al día siguiente.
+        return factsCache.set(slug, facts, facts.duration && facts.director ? 30 * DAY : DAY);
+      }));
     } catch (err) {
       console.warn('Wikidata no respondió:', err);
     }
@@ -171,18 +170,12 @@ export async function withDetails<T extends CommonFilm>(
   films: T[],
   candidatesOf: (f: T) => string[],
 ): Promise<(T & Details)[]> {
-  const found = new Map<string, string>();
+  const found = await posterCache.getMany(films.map((f) => f.url));
+  const known = new Set(found.keys());
   const save = (f: T, url: string | null | undefined) => {
-    if (!url) return;
-    found.set(f.url, url);
-    cache.set(f.url, { at: Date.now(), url });
+    if (url) found.set(f.url, url);
   };
   const missing = () => films.filter((f) => !found.has(f.url));
-
-  for (const f of films) {
-    const hit = cache.get(f.url);
-    if (hit && Date.now() - hit.at < TTL_MS) found.set(f.url, hit.url);
-  }
 
   const [facts] = await Promise.all([
     filmFacts(films.map((f) => slugOf(f.url)).filter((s) => s !== null)),
@@ -205,6 +198,8 @@ export async function withDetails<T extends CommonFilm>(
       console.warn(`Sin poster para "${f.title}":`, err);
     }
   });
+
+  await Promise.all([...found].filter(([key]) => !known.has(key)).map(([key, url]) => posterCache.set(key, url, 7 * DAY)));
 
   return films.map((f) => ({
     ...f,

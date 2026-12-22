@@ -98,3 +98,19 @@ test('sin datos en Wikidata, duración y director quedan vacíos', async () => {
   const [f] = await withDetails([film('t-nada', 'Nada', 1975)], cdn);
   assert.deepEqual([f.duration, f.director], [null, null]);
 });
+
+test('si Wikidata falla una vez, reintenta en la misma comparación', async () => {
+  let n = 0;
+  mock({ cdn: jpg, wikidata: () => (++n === 1 ? new Response('', { status: 502 }) : json({ results: { bindings: [fact('t-502', '100', 'Alguien')] } })) });
+  const [f] = await withDetails([film('t-502', 'Falla', 1990)], cdn);
+  assert.deepEqual([f.duration, f.director, n], [100, 'Alguien', 2]);
+});
+
+test('lo ya averiguado no se vuelve a pedir', async () => {
+  const films = [film('t-memo', 'Memo', 1991)];
+  mock({ cdn: jpg, wikidata: () => json({ results: { bindings: [fact('t-memo', '90', 'Alguien')] } }) });
+  const first = await withDetails(films, cdn);
+  const calls = mock({});
+  assert.deepEqual(await withDetails(films, cdn), first);
+  assert.deepEqual(calls, { cdn: 0, wikidata: 0, wiki: 0 });
+});

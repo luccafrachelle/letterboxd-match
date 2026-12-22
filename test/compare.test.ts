@@ -33,9 +33,10 @@ test('lee de 2 a 4 usuarios, ignora los vacíos y rechaza repetidos', () => {
 
 /** Watchlists de una letra por peli; `pages` repite la primera página para medir la carga. */
 function serve(users: Record<string, string>, pages = 1) {
-  const stats = { open: 0, peak: 0 };
+  const stats = { open: 0, peak: 0, wikidata: 0 };
   globalThis.fetch = (async (u: any) => {
     const user = String(u).match(/^https:\/\/letterboxd\.com\/(\w+)\//)?.[1];
+    if (String(u).includes('wikidata')) stats.wikidata++;
     if (!user) return new Response(JSON.stringify({ results: { bindings: [] } }), { headers: { 'content-type': 'application/json' } });
     stats.peak = Math.max(stats.peak, ++stats.open);
     await new Promise((r) => setTimeout(r, pages > 1 ? 350 : 5));
@@ -52,13 +53,14 @@ const call = async (q: string) => {
 };
 
 test('manda el avance de cada perfil y al final el resultado', async () => {
-  serve({ ana: 'xy', beto: 'yz', caro: 'yx' });
+  const stats = serve({ ana: 'xy', beto: 'yz', caro: 'yx' });
   const lines = await call('a=ana&b=beto&c=caro');
   assert.deepEqual(lines.slice(0, -1).map((l) => [l.who, l.read, l.total]).sort(), [[0, 1, 1], [1, 1, 1], [2, 1, 1]]);
   const { result } = lines.at(-1);
   assert.deepEqual(result.users.map((u: any) => [u.user, u.total]), [['ana', 2], ['beto', 2], ['caro', 2]]);
   assert.deepEqual(result.common.map((f: any) => f.title), ['y']);
   assert.deepEqual(result.almost.map((f: any) => [f.title, f.missing]), [['x', 1]]);
+  assert.equal(stats.wikidata, 1, 'una sola consulta por comparación');
 });
 
 test('un usuario que no existe llega como error legible', async () => {

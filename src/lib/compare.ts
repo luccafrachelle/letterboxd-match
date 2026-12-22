@@ -1,4 +1,4 @@
-import { getCache } from '@vercel/functions';
+import { sharedCache } from './cache.ts';
 import { withDetails } from './details.ts';
 import { createGate, fetchList, type Film, type Gate, type ListResult, type OnProgress } from './letterboxd.ts';
 
@@ -57,10 +57,10 @@ export function matchFilms(lists: Film[][]): { common: Film[]; almost: (Film & {
 
 const TTL_SECONDS = 10 * 60;
 
-/** Caché compartida entre instancias en Vercel; en local vive en memoria. Si falla, se lee de Letterboxd. */
+const watchlists = sharedCache<ListResult>('watchlist-v1');
+
 async function cachedWatchlist(user: string, gate: Gate, onProgress?: OnProgress): Promise<ListResult> {
-  const cache = getCache({ namespace: 'watchlist-v1' });
-  const hit = (await cache.get(user).catch(() => null)) as ListResult | null | undefined;
+  const hit = await watchlists.get(user);
   if (hit) {
     onProgress?.(hit.pagesTotal, hit.pagesTotal);
     return hit;
@@ -68,7 +68,7 @@ async function cachedWatchlist(user: string, gate: Gate, onProgress?: OnProgress
   const data = await fetchList(user, 'watchlist', onProgress, gate);
   // Lo incompleto no se guarda.
   if (data.pagesRead === data.pagesTotal) {
-    await cache.set(user, data, { ttl: TTL_SECONDS }).catch((err) => console.warn('No se pudo guardar en caché:', err));
+    await watchlists.set(user, data, TTL_SECONDS);
   }
   return data;
 }
@@ -98,15 +98,12 @@ export async function compareUsers(
 ): Promise<CompareResult> {
   const lists = await readWatchlists(users, onProgress);
   const { common, almost } = matchFilms(lists.map((l) => l.films));
-  const [commonFull, almostFull] = await Promise.all([
-    withDetails(common, (f) => f.posters),
-    withDetails(almost, (f) => f.posters),
-  ]);
+  const films = await withDetails([...common, ...almost], (f) => f.posters);
   return {
     warnings: lists.flatMap((l, i) => partial(users[i], l)),
     users: lists.map((l, i) => ({ user: users[i], name: l.name, avatar: l.avatar, total: l.films.length })),
-    common: commonFull.map(publicFilm),
-    almost: almostFull.map((f) => ({ ...publicFilm(f), missing: f.missing })),
+    common: films.slice(0, common.length).map(publicFilm),
+    almost: films.slice(common.length).map((f, i) => ({ ...publicFilm(f), missing: almost[i].missing })),
     generatedAt: new Date().toISOString(),
   };
 }
