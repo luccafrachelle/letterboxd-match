@@ -30,7 +30,10 @@ node scripts/common.ts usuarioA usuarioB [salida.xlsx]
 
 ```bash
 npm test
+npm run check      # tipos
 ```
+
+GitHub corre los tests, los tipos y el build en cada push.
 
 ## Notas
 

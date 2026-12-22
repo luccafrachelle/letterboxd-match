@@ -7,7 +7,8 @@
     "build": "astro build",
     "preview": "astro preview",
     "common": "node scripts/common.ts",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "check": "astro check"
   },
   "dependencies": {
     "@astrojs/vercel": "^11.0.22",
@@ -20,5 +21,10 @@
   },
   "engines": {
     "node": ">=22.6"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
   }
 }

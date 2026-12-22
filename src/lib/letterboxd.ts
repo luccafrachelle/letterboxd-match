@@ -209,5 +209,9 @@ export async function fetchList(username: string, list: ListKind, onProgress?: O
   const pages = byPage.filter((html) => html !== undefined);
   const bySlug = new Map<string, Film>();
   for (const html of pages) for (const f of parseFilmsPage(html)) bySlug.set(f.slug, f);
+  // Una watchlist vacía declara 0. Si no, no es que no haya pelis: no se supieron leer.
+  if (!bySlug.size && list === 'watchlist' && !/data-num-entries="0"/.test(first)) {
+    throw new LetterboxdError('Letterboxd cambió la página y no se pudieron leer las pelis.', 502);
+  }
   return { films: [...bySlug.values()], ...parseProfile(first, username), pagesRead: pages.length, pagesTotal: last };
 }
