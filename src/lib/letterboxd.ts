@@ -129,13 +129,22 @@ export function parseLastPage(html: string): number {
   return pages.length ? Math.max(1, ...pages) : 1;
 }
 
+/** Una página normal tarda menos de 2 s; a veces un pedido queda colgado. */
+const PAGE_TIMEOUT_MS = 8000;
+
 export type ListKind = 'films' | 'watchlist';
 
 async function fetchPage(username: string, page: number, list: ListKind): Promise<string> {
   const url = `${BASE}/${username}/${list}/${page > 1 ? `page/${page}/` : ''}`;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html' } });
-    if (res.ok) return res.text();
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+      if (res.ok) return await res.text();
+    } catch {
+      // Sin respuesta a tiempo o conexión cortada: se reintenta.
+      continue;
+    }
     if (res.status === 404) {
       throw new LetterboxdError(`No existe el usuario "${username}" en Letterboxd`, 404);
     }
@@ -163,23 +172,41 @@ export interface ListResult {
   pagesTotal: number;
 }
 
+/** Páginas leídas y totales hasta el momento. */
+export type OnProgress = (read: number, total: number) => void;
+
+/** Páginas que se piden a la vez: más rápido sin exigirle de más a Letterboxd. */
+const PARALLEL_PAGES = 3;
+
 /**
  * Todas las pelis de una lista del usuario: vistas ('films') o watchlist.
- * Si Letterboxd bloquea alguna página después de la primera, devuelve lo leído hasta ahí.
+ * Si Letterboxd bloquea alguna página después de la primera, deja de pedir y devuelve lo leído.
  */
-export async function fetchList(username: string, list: ListKind): Promise<ListResult> {
+export async function fetchList(username: string, list: ListKind, onProgress?: OnProgress): Promise<ListResult> {
   const first = await fetchPage(username, 1, list);
   const last = parseLastPage(first);
-  const pages: string[] = [first];
-  for (let p = 2; p <= last; p++) {
-    try {
-      await new Promise((r) => setTimeout(r, 300));
-      pages.push(await fetchPage(username, p, list));
-    } catch (err) {
-      if (err instanceof LetterboxdError && err.status === 503) break;
-      throw err;
+  /** Por número de página, para conservar el orden aunque lleguen salteadas. */
+  const byPage: string[] = [first];
+  let read = 1;
+  let next = 2;
+  let stopped = false;
+  onProgress?.(read, last);
+  const worker = async () => {
+    while (!stopped && next <= last) {
+      const page = next++;
+      try {
+        await new Promise((r) => setTimeout(r, 300));
+        byPage[page - 1] = await fetchPage(username, page, list);
+        onProgress?.(++read, last);
+      } catch (err) {
+        stopped = true;
+        if (err instanceof LetterboxdError && err.status === 503) return;
+        throw err;
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: PARALLEL_PAGES }, worker));
+  const pages = byPage.filter((html) => html !== undefined);
   const bySlug = new Map<string, Film>();
   for (const html of pages) for (const f of parseFilmsPage(html)) bySlug.set(f.slug, f);
   return { films: [...bySlug.values()], ...parseProfile(first, username), pagesRead: pages.length, pagesTotal: last };

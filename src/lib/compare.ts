@@ -1,5 +1,6 @@
-import { fetchList, normalizeUsername, type Film, type ListResult } from './letterboxd.ts';
-import { withPosters } from './posters.ts';
+import { getCache } from '@vercel/functions';
+import { withDetails } from './details.ts';
+import { fetchList, normalizeUsername, type Film, type ListResult, type OnProgress } from './letterboxd.ts';
 
 export interface CommonFilm {
   title: string;
@@ -7,6 +8,9 @@ export interface CommonFilm {
   url: string;
   /** Poster que carga (CDN de Letterboxd o Wikipedia), o null. */
   poster?: string | null;
+  /** Minutos. */
+  duration?: number | null;
+  director?: string | null;
 }
 
 export interface CompareResult {
@@ -37,21 +41,21 @@ export function commonFilms(a: Film[], b: Film[]): Film[] {
     .sort((x, y) => x.title.localeCompare(y.title, 'es', { sensitivity: 'base' }));
 }
 
-const TTL_MS = 10 * 60 * 1000;
-const cache = new Map<string, { at: number; data: Promise<ListResult> }>();
+const TTL_SECONDS = 10 * 60;
 
-function cachedWatchlist(user: string): Promise<ListResult> {
-  const hit = cache.get(user);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.data;
-  const data = fetchList(user, 'watchlist');
-  cache.set(user, { at: Date.now(), data });
-  // No cachear errores ni resultados incompletos.
-  data.then(
-    (d) => {
-      if (d.pagesRead < d.pagesTotal) cache.delete(user);
-    },
-    () => cache.delete(user),
-  );
+/** Caché compartida entre instancias en Vercel; en local vive en memoria. Si falla, se lee de Letterboxd. */
+async function cachedWatchlist(user: string, onProgress?: OnProgress): Promise<ListResult> {
+  const cache = getCache({ namespace: 'watchlist-v1' });
+  const hit = (await cache.get(user).catch(() => null)) as ListResult | null | undefined;
+  if (hit) {
+    onProgress?.(hit.pagesTotal, hit.pagesTotal);
+    return hit;
+  }
+  const data = await fetchList(user, 'watchlist', onProgress);
+  // Lo incompleto no se guarda.
+  if (data.pagesRead === data.pagesTotal) {
+    await cache.set(user, data, { ttl: TTL_SECONDS }).catch((err) => console.warn('No se pudo guardar en caché:', err));
+  }
   return data;
 }
 
@@ -60,10 +64,17 @@ const partial = (user: string, r: ListResult) =>
     ? [`${user}: Letterboxd solo dejó leer ${r.pagesRead} de ${r.pagesTotal} páginas de la watchlist (${r.films.length} pelis).`]
     : [];
 
-export async function compareUsers(rawA: string, rawB: string): Promise<CompareResult> {
+export async function compareUsers(
+  rawA: string,
+  rawB: string,
+  onProgress?: (who: 'a' | 'b', read: number, total: number) => void,
+): Promise<CompareResult> {
   const userA = normalizeUsername(rawA);
   const userB = normalizeUsername(rawB);
-  const [a, b] = await Promise.all([cachedWatchlist(userA), cachedWatchlist(userB)]);
+  const [a, b] = await Promise.all([
+    cachedWatchlist(userA, (read, total) => onProgress?.('a', read, total)),
+    cachedWatchlist(userB, (read, total) => onProgress?.('b', read, total)),
+  ]);
   return {
     warnings: [...partial(userA, a), ...partial(userB, b)],
     userA,
@@ -74,11 +85,13 @@ export async function compareUsers(rawA: string, rawB: string): Promise<CompareR
     nameB: b.name,
     watchlistTotalA: a.films.length,
     watchlistTotalB: b.films.length,
-    watchlistCommon: (await withPosters(commonFilms(a.films, b.films), (f) => f.posters)).map((f) => ({
+    watchlistCommon: (await withDetails(commonFilms(a.films, b.films), (f) => f.posters)).map((f) => ({
       title: f.title,
       year: f.year,
       url: f.url,
       poster: f.poster,
+      duration: f.duration,
+      director: f.director,
     })),
     generatedAt: new Date().toISOString(),
   };

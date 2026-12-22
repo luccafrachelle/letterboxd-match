@@ -114,6 +114,10 @@ const b = Astro.url.searchParams.get('b') ?? '';
       #status.error { color: #ffb4b4; background: rgba(255, 80, 80, 0.08); border: 1px solid rgba(255, 80, 80, 0.25); border-radius: 12px; padding: 10px 14px; animation: shake 0.4s; }
       @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 
+      .progress { display: grid; gap: 10px; max-width: 320px; margin: 0 auto 14px; text-align: center; color: var(--muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+      .progress .bar { height: 3px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+      .progress .bar i { display: block; height: 100%; width: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--orange), var(--green) 55%, var(--blue)); transform: scaleX(0); transform-origin: left; transition: transform 0.4s var(--ease); }
+
       #skeleton { display: grid; gap: 14px; margin-top: 8px; }
       #skeleton[hidden] { display: none; }
       .sk { border-radius: 16px; background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.07) 50%, rgba(255,255,255,0.03) 75%); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; }
@@ -214,7 +218,7 @@ const b = Astro.url.searchParams.get('b') ?? '';
       .film:hover .go { opacity: 1; }
       .film .cap { margin-top: 9px; }
       .film .cap b { display: block; font-weight: 600; font-size: 0.9rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .film .cap span { color: var(--muted); font-size: 0.8rem; }
+      .film .cap span { display: block; color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       /* Elegida al azar */
       .film.flash .poster { box-shadow: 0 0 0 3px var(--text); }
       .film.picked .poster { box-shadow: 0 0 0 3px var(--green), 0 0 40px 4px rgba(0, 224, 84, 0.35); animation: picked 0.9s var(--spring); }
@@ -233,8 +237,22 @@ const b = Astro.url.searchParams.get('b') ?? '';
       .list .thumb img.pst { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s; }
       .list .thumb img.pst.ok { opacity: 1; }
       .list .tt { font-weight: 500; transition: color 0.15s; }
+      .list .tt small { display: block; font-weight: 400; font-size: 0.8rem; color: var(--muted); }
       .list .yr { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
       .list a.row.picked { background: rgba(0, 224, 84, 0.08); }
+
+      /* Elegida en grande */
+      #pick { width: min(720px, calc(100vw - 28px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface); color: var(--text); overflow: hidden; box-shadow: 0 40px 100px -30px #000; }
+      #pick[open] { animation: rise 0.45s var(--ease) both; }
+      #pick::backdrop { background: rgba(6, 8, 10, 0.75); backdrop-filter: blur(8px); }
+      .pick { display: grid; grid-template-columns: 240px 1fr; gap: 28px; padding: 24px; align-items: center; }
+      .pick .poster .t { font-size: 1.7rem; }
+      .pick h2 { margin: 0; font: 400 clamp(1.9rem, 5vw, 2.7rem)/1.02 'Instrument Serif', serif; text-wrap: balance; overflow-wrap: anywhere; }
+      .pick p { margin: 10px 0 0; color: var(--muted); }
+      .pick .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+      .pick a.btn { text-decoration: none; }
+      #pick .close { position: absolute; top: 12px; right: 12px; z-index: 4; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(0,0,0,0.45); color: var(--text); cursor: pointer; display: grid; place-items: center; }
+
       .empty { padding: 48px 16px; text-align: center; color: var(--muted); grid-column: 1 / -1; }
       .empty b { display: block; font: 400 2rem 'Instrument Serif', serif; color: var(--text); margin-bottom: 4px; }
 
@@ -258,6 +276,9 @@ const b = Astro.url.searchParams.get('b') ?? '';
         .search { width: 100%; flex: none; }
         select { flex: 1; }
         .btn { flex: 1; }
+        .pick { grid-template-columns: 1fr; gap: 18px; text-align: center; }
+        .pick .poster { width: min(200px, 50vw); margin: 0 auto; }
+        .pick .acts .btn { flex: 1 1 auto; white-space: nowrap; }
         .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -285,7 +306,8 @@ const b = Astro.url.searchParams.get('b') ?? '';
         <p id="status" role="status"></p>
       </section>
 
-      <div id="skeleton" hidden aria-hidden="true">
+      <div id="skeleton" hidden>
+        <div class="progress"><div class="bar" aria-hidden="true"><i id="bar"></i></div><span id="progress" role="status"></span></div>
         <div class="sk" style="height:220px"></div>
         <div class="sk-grid"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
       </div>
@@ -314,12 +336,17 @@ const b = Astro.url.searchParams.get('b') ?? '';
         <div class="controls">
           <label class="search">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input id="filter" type="search" placeholder="Buscar título o año" aria-label="Buscar" />
+            <input id="filter" type="search" placeholder="Buscar título, año o director" aria-label="Buscar" />
           </label>
           <select id="sort" aria-label="Ordenar">
             <option value="title:1">Título A–Z</option>
             <option value="year:-1">Más nuevas</option>
             <option value="year:1">Más viejas</option>
+          </select>
+          <select id="length" aria-label="Duración">
+            <option value="">Cualquier duración</option>
+            <option value="105">Hasta 1 h 45</option>
+            <option value="135">Hasta 2 h 15</option>
           </select>
           <div class="seg" role="group" aria-label="Vista">
             <button type="button" data-layout="grid" aria-pressed="true" title="Grilla"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></button>
@@ -334,13 +361,28 @@ const b = Astro.url.searchParams.get('b') ?? '';
         <div id="out"></div>
       </section>
 
+      <dialog id="pick" aria-labelledby="pick-title">
+        <button class="close" id="pick-close" type="button" aria-label="Cerrar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+        <div class="pick">
+          <div class="poster" id="pick-poster"></div>
+          <div>
+            <h2 id="pick-title"></h2>
+            <p id="pick-info"></p>
+            <div class="acts">
+              <a class="btn btn-dl" id="pick-link" target="_blank" rel="noopener">Ver en Letterboxd</a>
+              <button class="btn btn-ghost" id="pick-again" type="button">Otra</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+
       <footer>
-        Datos de <a href="https://letterboxd.com" target="_blank" rel="noopener">Letterboxd</a> · Posters de Letterboxd y Wikipedia
+        Datos de <a href="https://letterboxd.com" target="_blank" rel="noopener">Letterboxd</a> · Posters de Letterboxd y Wikipedia · Fichas de Wikidata
       </footer>
     </div>
 
     <script>
-      type Film = { title: string; year: number | null; url: string; poster?: string | null };
+      type Film = { title: string; year: number | null; url: string; poster?: string | null; duration?: number | null; director?: string | null };
       type Result = {
         warnings: string[]; userA: string; userB: string; avatarA?: string | null; avatarB?: string | null;
         nameA?: string | null; nameB?: string | null;
@@ -355,6 +397,8 @@ const b = Astro.url.searchParams.get('b') ?? '';
       let sortKey: SortKey = 'title';
       let sortDir: 1 | -1 = 1;
       let layout: 'grid' | 'list' = 'grid';
+      /** Pelis en pantalla, en el mismo orden que los elementos de #out. */
+      let shown: Film[] = [];
 
       const esc = (s: string) =>
         s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -406,6 +450,13 @@ const b = Astro.url.searchParams.get('b') ?? '';
           ? `<img class="av-img" src="${esc(url)}" alt="" data-i="${esc(name.slice(0, 1).toUpperCase())}" referrerpolicy="no-referrer" />`
           : esc(name.slice(0, 1).toUpperCase());
 
+      const hhmm = (min: number) => {
+        const h = Math.floor(min / 60), m = min % 60;
+        return !h ? `${m} min` : m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+      };
+      const facts = (...parts: (string | number | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+      const yearAndLength = (f: Film) => facts(f.year, f.duration && hhmm(f.duration));
+
       function setStatus(msg: string, error = false) {
         status.textContent = msg;
         status.className = error ? 'error' : '';
@@ -429,8 +480,11 @@ const b = Astro.url.searchParams.get('b') ?? '';
       function sortedRows(): Film[] {
         if (!result) return [];
         const q = $<HTMLInputElement>('filter').value.trim().toLowerCase();
+        const max = Number($<HTMLSelectElement>('length').value) || Infinity;
         return result.watchlistCommon
-          .filter((f) => !q || f.title.toLowerCase().includes(q) || String(f.year ?? '').includes(q))
+          // Con un límite puesto, las que no tienen duración conocida quedan afuera.
+          .filter((f) => max === Infinity || (f.duration != null && f.duration <= max))
+          .filter((f) => !q || f.title.toLowerCase().includes(q) || String(f.year ?? '').includes(q) || (f.director ?? '').toLowerCase().includes(q))
           .sort((x, y) => {
             const a = x[sortKey], b = y[sortKey];
             if (a == null && b == null) return 0;
@@ -444,7 +498,7 @@ const b = Astro.url.searchParams.get('b') ?? '';
       function render() {
         if (!result) return;
         const r = result;
-        const rows = sortedRows();
+        const rows = (shown = sortedRows());
         $<HTMLButtonElement>('random').disabled = rows.length < 1;
         if (!rows.length) {
           $('out').innerHTML = r.watchlistCommon.length
@@ -462,7 +516,7 @@ const b = Astro.url.searchParams.get('b') ?? '';
                   ${posterImg(f)}
                   <span class="go">Abrir en Letterboxd</span>
                 </div>
-                <div class="cap"><b title="${esc(f.title)}">${esc(f.title)}</b><span>${f.year ?? ''}</span></div>
+                <div class="cap"><b title="${esc(f.title)}">${esc(f.title)}</b><span>${esc(yearAndLength(f))}</span><span title="${esc(f.director ?? '')}">${esc(f.director ?? '')}</span></div>
               </a>`,
             )
             .join('')}</div>`;
@@ -471,12 +525,32 @@ const b = Astro.url.searchParams.get('b') ?? '';
             .map(
               (f, i) => `<a class="row" href="${esc(f.url)}" target="_blank" rel="noopener" style="${delay(i)}">
                 <span class="thumb" style="${posterBg(f.title)}">${posterImg(f)}</span>
-                <span class="tt">${esc(f.title)}</span>
-                <span class="yr">${f.year ?? ''}</span>
+                <span class="tt">${esc(f.title)}<small>${esc(f.director ?? '')}</small></span>
+                <span class="yr">${esc(yearAndLength(f))}</span>
               </a>`,
             )
             .join('')}</div>`;
         }
+      }
+
+      function openPick(f: Film) {
+        $('pick-poster').style.cssText = posterBg(f.title);
+        $('pick-poster').innerHTML = `<span class="t" aria-hidden="true">${esc(f.title)}</span>${posterImg(f)}`;
+        $('pick-title').textContent = f.title;
+        $('pick-info').textContent = facts(yearAndLength(f), f.director);
+        $<HTMLAnchorElement>('pick-link').href = f.url;
+        $('pick-again').hidden = shown.length < 2;
+        const dialog = $<HTMLDialogElement>('pick');
+        if (!dialog.open) dialog.showModal();
+      }
+
+      /** Marca la elegida en la grilla y la abre en grande. */
+      function choose(index: number) {
+        const items = [...$('out').querySelectorAll<HTMLElement>('.film, a.row')];
+        items.forEach((el, i) => el.classList.toggle('picked', i === index));
+        $('out').querySelector('.grid')?.classList.add('choosing');
+        items[index].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+        openPick(shown[index]);
       }
 
       // Ruleta: recorre las pelis y frena en una al azar.
@@ -502,9 +576,8 @@ const b = Astro.url.searchParams.get('b') ?? '';
           }
           prev?.classList.remove('flash');
         }
-        items[winner].classList.add('picked');
-        grid?.classList.add('choosing');
-        items[winner].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+        // Si cambiaron los filtros mientras giraba, no hay elegida.
+        if (items[winner].isConnected) choose(winner);
         btn.classList.remove('rolling');
         btn.disabled = false;
       }
@@ -548,7 +621,45 @@ const b = Astro.url.searchParams.get('b') ?? '';
           el.style.animationName = '';
         });
         setStatus('');
+        // Sin fichas (Wikidata caída) el filtro por duración no sirve.
+        const length = $<HTMLSelectElement>('length');
+        length.value = '';
+        length.hidden = !r.watchlistCommon.some((f) => f.duration);
         render();
+      }
+
+      type Progress = Record<'a' | 'b', { read: number; total: number } | undefined>;
+      function showProgress(p: Progress) {
+        const both = [p.a, p.b];
+        const read = both.reduce((n, x) => n + (x?.read ?? 0), 0);
+        const total = both.reduce((n, x) => n + (x?.total ?? 0), 0);
+        // El total recién se sabe cuando llegó la primera página de los dos.
+        const known = both.every(Boolean);
+        $('bar').style.transform = `scaleX(${known ? read / total : 0})`;
+        $('progress').textContent = !known ? 'Leyendo watchlists' : read < total ? `${read} de ${total} páginas` : 'Buscando afiches';
+      }
+
+      /** Lee la respuesta línea por línea: avance y, al final, el resultado. */
+      async function compare(a: string, b: string): Promise<Result> {
+        const res = await fetch(`/api/compare?${new URLSearchParams({ a, b })}`);
+        if (!res.ok || !res.body) throw new Error('No se pudo comparar. Probá de nuevo.');
+        const progress: Progress = { a: undefined, b: undefined };
+        showProgress(progress);
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let pending = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) throw new Error('Se cortó la conexión. Probá de nuevo.');
+          const lines = (pending + value).split('\n');
+          pending = lines.pop()!;
+          for (const line of lines) {
+            const ev = JSON.parse(line);
+            if (ev.error) throw new Error(ev.error);
+            if (ev.result) return ev.result;
+            progress[ev.who as 'a' | 'b'] = { read: ev.read, total: ev.total };
+            showProgress(progress);
+          }
+        }
       }
 
       async function run(a: string, b: string) {
@@ -560,9 +671,8 @@ const b = Astro.url.searchParams.get('b') ?? '';
         $('skeleton').hidden = false;
         setStatus('');
         try {
-          const res = await fetch(`/api/common.json?${new URLSearchParams({ a, b })}`);
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
+          showProgress({ a: undefined, b: undefined });
+          const data = await compare(a, b);
           $('skeleton').hidden = true;
           show(data);
         } catch (e) {
@@ -590,6 +700,17 @@ const b = Astro.url.searchParams.get('b') ?? '';
         [ia.value, ib.value] = [ib.value, ia.value];
       });
       $('filter').addEventListener('input', render);
+      $('length').addEventListener('change', render);
+      $('pick-close').addEventListener('click', () => $<HTMLDialogElement>('pick').close());
+      $('pick').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) $<HTMLDialogElement>('pick').close();
+      });
+      $('pick-again').addEventListener('click', () => {
+        const current = [...$('out').querySelectorAll('.film, a.row')].findIndex((el) => el.classList.contains('picked'));
+        let next = Math.floor(Math.random() * (shown.length - 1));
+        if (next >= current) next++;
+        choose(next);
+      });
       $<HTMLSelectElement>('sort').addEventListener('change', (e) => {
         const [k, d] = (e.target as HTMLSelectElement).value.split(':');
         sortKey = k as SortKey;

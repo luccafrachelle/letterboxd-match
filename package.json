@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@astrojs/vercel": "^11.0.22",
+    "@vercel/functions": "^3.13.0",
     "astro": "^7.4.13",
     "exceljs": "^4.4.0"
   },

@@ -10,16 +10,18 @@ export async function buildWorkbook(res: CompareResult): Promise<Buffer> {
   ws.columns = [
     { header: 'Título', key: 'title', width: 45 },
     { header: 'Año', key: 'year', width: 8 },
+    { header: 'Duración (min)', key: 'duration', width: 15 },
+    { header: 'Director', key: 'director', width: 30 },
     { header: 'Link Letterboxd', key: 'url', width: 55 },
   ];
   for (const f of res.watchlistCommon) {
-    const row = ws.addRow({ title: f.title, year: f.year, url: f.url ? { text: f.url, hyperlink: f.url } : '' });
+    const row = ws.addRow({ title: f.title, year: f.year, duration: f.duration, director: f.director, url: f.url ? { text: f.url, hyperlink: f.url } : '' });
     row.getCell('url').font = { color: { argb: 'FF0563C1' }, underline: true };
   }
   const header = ws.getRow(1);
   header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF202830' } };
-  ws.autoFilter = { from: 'A1', to: `C${Math.max(1, res.watchlistCommon.length + 1)}` };
+  ws.autoFilter = { from: 'A1', to: `E${Math.max(1, res.watchlistCommon.length + 1)}` };
 
   const sum = wb.addWorksheet('Resumen');
   sum.columns = [
