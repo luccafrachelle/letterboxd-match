@@ -1,9 +1,10 @@
 # Para ver juntos
 
-Poné dos perfiles de Letterboxd y encontrá las pelis que están en la **watchlist de los dos**.
+Poné de 2 a 4 perfiles de Letterboxd y encontrá las pelis que están en la **watchlist de todos**.
+Con 3 o 4 también muestra las que le faltan a uno solo.
 Muestra los posters, deja buscar, ordenar, filtrar por duración, elegir una al azar y descargar la lista en Excel.
 
-Link compartible: `/?a=usuario1&b=usuario2`. Al pegarlo en un chat muestra una vista previa con las dos fotos y cuántas hay en común.
+Link compartible: `/?a=usuario1&b=usuario2` (y `&c=`, `&d=`). Al pegarlo en un chat muestra una vista previa con las fotos y cuántas hay en común.
 
 ## Desarrollo
 
@@ -23,7 +24,7 @@ npx vercel --prod
 ## CLI
 
 ```bash
-node scripts/common.ts usuarioA usuarioB [salida.xlsx]
+node scripts/common.ts usuario usuario [usuario] [usuario] [salida.xlsx]
 ```
 
 ## Tests

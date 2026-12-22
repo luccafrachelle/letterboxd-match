@@ -1,9 +1,9 @@
 import type { APIRoute } from 'astro';
 import { compareUsers } from '../../lib/compare.ts';
-import { LetterboxdError } from '../../lib/letterboxd.ts';
+import { LetterboxdError, parseUsers } from '../../lib/letterboxd.ts';
 
 /**
- * GET /api/compare?a=user1&b=user2 — compara las watchlists públicas.
+ * GET /api/compare?a=user1&b=user2[&c=&d=] — compara de 2 a 4 watchlists públicas.
  * Responde una línea JSON por evento: el avance `{who, read, total}` y al final `{result}` o `{error}`.
  */
 export const GET: APIRoute = async ({ url }) => {
@@ -15,11 +15,7 @@ export const GET: APIRoute = async ({ url }) => {
         if (!closed) controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
       };
       try {
-        const result = await compareUsers(
-          url.searchParams.get('a') ?? '',
-          url.searchParams.get('b') ?? '',
-          (who, read, total) => send({ who, read, total }),
-        );
+        const result = await compareUsers(parseUsers(url.searchParams), (who, read, total) => send({ who, read, total }));
         send({ result });
       } catch (err) {
         if (!(err instanceof LetterboxdError)) console.error(err);

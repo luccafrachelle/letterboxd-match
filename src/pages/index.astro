@@ -1,20 +1,20 @@
 ---
-import { normalizeUsername } from '../lib/letterboxd.ts';
+import { parseUsers } from '../lib/letterboxd.ts';
 
 const a = Astro.url.searchParams.get('a') ?? '';
 const b = Astro.url.searchParams.get('b') ?? '';
 
 // Vista previa del link. Con un usuario mal escrito queda la genérica.
-let pair = '';
+let names = '';
 let query = '';
 try {
-  const [ua, ub] = [normalizeUsername(a), normalizeUsername(b)];
-  pair = `${ua} y ${ub}`;
-  query = `?${new URLSearchParams({ a: ua, b: ub })}`;
+  const users = parseUsers(Astro.url.searchParams);
+  names = new Intl.ListFormat('es').format(users);
+  query = `?${new URLSearchParams(users.map((u, i) => ['abcd'[i], u]))}`;
 } catch {}
 // Detrás del proxy de Vercel el origen interno puede ser http.
 const origin = import.meta.env.PROD ? `https://${Astro.url.host}` : Astro.url.origin;
-const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis que están en la watchlist de dos perfiles de Letterboxd.';
+const description = names ? 'Las que están en todas sus watchlists.' : 'Las pelis que están en las watchlists de dos o más perfiles de Letterboxd.';
 ---
 
 <!doctype html>
@@ -26,7 +26,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
     <meta name="description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Pelis en común" />
-    <meta property="og:title" content={pair ? `Pelis en común: ${pair}` : 'Pelis en común'} />
+    <meta property="og:title" content={names ? `Pelis en común: ${names}` : 'Pelis en común'} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={`${origin}/${query}`} />
     <meta property="og:image" content={`${origin}/api/preview.png${query}`} />
@@ -57,6 +57,8 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         --orange: #ff8000;
         --green: #00e054;
         --blue: #40bcf4;
+        --violet: #b48cff;
+        --pink: #ff6b9d;
         --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
         --spring: cubic-bezier(0.34, 1.45, 0.64, 1);
         color-scheme: dark;
@@ -111,10 +113,16 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         box-shadow: 0 20px 60px -30px rgba(0, 0, 0, 0.8);
       }
       .has-results form { margin-top: 20px; }
+      .fields { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .many .fields { flex-wrap: wrap; }
+      .many .field { flex: 1 1 40%; }
+      .many .swap { display: none; }
       .field { flex: 1; position: relative; display: flex; align-items: center; min-width: 0; }
       .field .pin { position: absolute; left: 14px; width: 9px; height: 9px; border-radius: 50%; }
-      #field-a .pin { background: var(--orange); }
-      #field-b .pin { background: var(--blue); }
+      .field .pin { background: var(--c); }
+      .field .remove { position: absolute; right: 6px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; display: grid; place-items: center; }
+      .field .remove:hover { color: var(--text); }
+      .field:has(.remove) input { padding-right: 38px; }
       input {
         font: inherit; font-size: 1rem; color: var(--text); background: transparent; width: 100%;
         border: 1px solid transparent; border-radius: 12px; padding: 12px 12px 12px 32px; transition: background 0.2s, border-color 0.2s;
@@ -122,11 +130,14 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       input::placeholder { color: var(--faint); }
       input:hover { background: rgba(255, 255, 255, 0.03); }
       input:focus { outline: none; background: rgba(0, 0, 0, 0.25); border-color: var(--line-strong); }
-      .swap {
+      .swap, .add {
         flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface-2);
         color: var(--muted); cursor: pointer; font-size: 0.95rem; transition: transform 0.4s var(--ease), color 0.2s;
       }
       .swap:hover { color: var(--text); transform: rotate(180deg); }
+      .add { font-size: 1.2rem; line-height: 1; }
+      .add:hover { color: var(--text); transform: rotate(90deg); }
+      .add[hidden] { display: none; }
       button.primary {
         flex: none; font: inherit; font-weight: 700; background: var(--green); color: #04150a; border: 0; border-radius: 12px;
         padding: 0 24px; height: 46px; cursor: pointer; transition: transform 0.15s, box-shadow 0.2s, filter 0.2s;
@@ -194,6 +205,30 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       .meet .badge::before { content: ''; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--green); opacity: 0; }
       .meet.go .badge::before { animation: ping 2.4s ease-out 1.4s infinite; }
       @keyframes ping { 0% { transform: scale(1); opacity: 0.6; } 80%, 100% { transform: scale(1.5); opacity: 0; } }
+
+      /* Grupo de 3 o 4 */
+      .group { display: none; }
+      .versus.many { display: block; }
+      .versus.many > .who, .versus.many > .meet { display: none; }
+      .versus.many .group { display: block; position: relative; z-index: 1; text-align: center; }
+      .cluster { display: flex; justify-content: center; }
+      .cluster .ph { flex: none; width: 124px; height: 124px; margin: 0 6px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--surface-2); box-shadow: 0 0 0 3px var(--c); font: 400 3rem 'Instrument Serif', serif; transition: margin 1s var(--spring); }
+      .cluster .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .go .cluster .ph { margin: 0 -13px; }
+      .group .total { position: relative; z-index: 1; display: inline-grid; place-items: center; align-content: center; width: 78px; height: 78px; margin-top: -40px; border-radius: 50%; background: var(--bg); border: 2px solid var(--green); box-shadow: 0 0 0 6px rgba(0, 224, 84, 0.12); }
+      .group .total b { font: 400 2rem/1 'Instrument Serif', serif; color: var(--green); }
+      .group .total span { font-size: 0.56rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+      .people { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 30px; margin-top: 18px; }
+      .people a { color: inherit; text-decoration: none; max-width: 100%; overflow-wrap: anywhere; font: 400 1.35rem/1.15 'Instrument Serif', serif; }
+      .people a:hover .n { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+      .people small { display: block; font: 400 0.82rem Inter, sans-serif; color: var(--muted); margin-top: 3px; }
+      .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: middle; }
+
+      .tabs { width: fit-content; margin: 24px auto 0; }
+      .tabs[hidden] { display: none; }
+      .seg.tabs button { width: auto; padding: 0 16px; font: 500 0.9rem Inter, sans-serif; display: flex; align-items: center; gap: 8px; }
+      .tabs b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+      .tabs:not([hidden]) + .controls { margin-top: 10px; }
 
       .copy { position: absolute; z-index: 3; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 99px; background: rgba(13,16,20,0.45); color: var(--text); font: 500 0.82rem Inter, sans-serif; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
       .copy:hover, .copy.done { border-color: var(--green); }
@@ -296,6 +331,11 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         .wrap { padding: 0 14px; }
         .hero { padding-top: 5vh; }
         form { flex-direction: column; align-items: stretch; padding: 10px; border-radius: 16px; }
+        .fields, .many .fields { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+        .field, .many .field { flex: none; }
+        .add { align-self: center; }
+        .cluster .ph { width: 92px; height: 92px; }
+        .people { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; }
         .swap { align-self: center; transform: rotate(90deg); }
         .swap:hover { transform: rotate(270deg); }
         button.primary { width: 100%; }
@@ -324,11 +364,14 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
 
       <section class="hero">
         <h1>Pelis en <em>común</em></h1>
-        <p class="sub">Entre dos watchlists de Letterboxd.</p>
+        <p class="sub">Entre watchlists de Letterboxd.</p>
         <form id="form-user">
-          <label class="field" id="field-a"><span class="pin"></span><input name="a" aria-label="Usuario 1" placeholder="Usuario 1" value={a} required autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          <div class="fields" id="fields">
+          <label class="field" style="--c: var(--orange)"><span class="pin"></span><input name="a" aria-label="Usuario 1" placeholder="Usuario 1" value={a} required autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
           <button type="button" class="swap" id="swap" title="Intercambiar" aria-label="Intercambiar usuarios">⇄</button>
-          <label class="field" id="field-b"><span class="pin"></span><input name="b" aria-label="Usuario 2" placeholder="Usuario 2" value={b} required autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          <label class="field" style="--c: var(--blue)"><span class="pin"></span><input name="b" aria-label="Usuario 2" placeholder="Usuario 2" value={b} required autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          </div>
+          <button type="button" class="add" id="add" title="Sumar perfil" aria-label="Sumar perfil">+</button>
           <button class="primary" type="submit">Comparar</button>
         </form>
         <p id="status" role="status"></p>
@@ -341,13 +384,14 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       </div>
 
       <section id="results" hidden>
-        <div class="versus reveal">
+        <div class="versus reveal" id="versus">
           <div class="amb a" id="amb-a"></div>
           <div class="amb b" id="amb-b"></div>
           <button class="copy" id="copy" type="button">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
             <span aria-live="polite">Copiar link</span>
           </button>
+          <div class="group" id="group"></div>
           <div class="who a">
             <h2><a id="name-a" target="_blank" rel="noopener"></a></h2>
             <p><span id="handle-a"></span><b id="wl-a"></b> en watchlist</p>
@@ -364,6 +408,11 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         </div>
 
         <div id="warnings" hidden></div>
+
+        <div class="seg tabs" id="tabs" role="group" aria-label="Qué pelis ver" hidden>
+          <button type="button" data-tab="common" aria-pressed="true">Para todos <b id="n-common"></b></button>
+          <button type="button" data-tab="almost" aria-pressed="false">Falta uno <b id="n-almost"></b></button>
+        </div>
 
         <div class="controls">
           <label class="search">
@@ -414,12 +463,10 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
     </div>
 
     <script>
-      type Film = { title: string; year: number | null; url: string; poster?: string | null; duration?: number | null; director?: string | null };
-      type Result = {
-        warnings: string[]; userA: string; userB: string; avatarA?: string | null; avatarB?: string | null;
-        nameA?: string | null; nameB?: string | null;
-        watchlistTotalA: number; watchlistTotalB: number; watchlistCommon: Film[];
-      };
+      /** `missing`: posición del perfil que no la tiene (solo en "Falta uno"). */
+      type Film = { title: string; year: number | null; url: string; poster?: string | null; duration?: number | null; director?: string | null; missing?: number };
+      type Profile = { user: string; name: string | null; avatar: string | null; total: number };
+      type Result = { warnings: string[]; users: Profile[]; common: Film[]; almost: Film[] };
       type SortKey = 'title' | 'year';
 
       const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -431,6 +478,10 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       let layout: 'grid' | 'list' = 'grid';
       /** Pelis en pantalla, en el mismo orden que los elementos de #out. */
       let shown: Film[] = [];
+      let tab: 'common' | 'almost' = 'common';
+
+      const COLORS = ['var(--orange)', 'var(--blue)', 'var(--violet)', 'var(--pink)'];
+      const linkParams = (users: string[]) => `?${new URLSearchParams(users.map((u, i) => ['abcd'[i], u]))}`;
 
       const esc = (s: string) =>
         s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -486,7 +537,11 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         const h = Math.floor(min / 60), m = min % 60;
         return !h ? `${m} min` : m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
       };
-      const facts = (...parts: (string | number | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+      const facts = (...parts: (string | number | boolean | null | undefined)[]) => parts.filter(Boolean).join(' · ');
+      const displayName = (p: Profile) => p.name || p.user;
+      const missingName = (f: Film) => (f.missing == null || !result ? '' : displayName(result.users[f.missing]));
+      const missingTag = (f: Film) =>
+        f.missing == null ? '' : `<i class="dot" style="--c: ${COLORS[f.missing]}"></i>Falta ${esc(missingName(f))}`;
       const yearAndLength = (f: Film) => facts(f.year, f.duration && hhmm(f.duration));
 
       function setStatus(msg: string, error = false) {
@@ -513,7 +568,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         if (!result) return [];
         const q = $<HTMLInputElement>('filter').value.trim().toLowerCase();
         const max = Number($<HTMLSelectElement>('length').value) || Infinity;
-        return result.watchlistCommon
+        return result[tab]
           // Con un límite puesto, las que no tienen duración conocida quedan afuera.
           .filter((f) => max === Infinity || (f.duration != null && f.duration <= max))
           .filter((f) => !q || f.title.toLowerCase().includes(q) || String(f.year ?? '').includes(q) || (f.director ?? '').toLowerCase().includes(q))
@@ -529,11 +584,11 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
 
       function render() {
         if (!result) return;
-        const r = result;
+        const list = result[tab];
         const rows = (shown = sortedRows());
         $<HTMLButtonElement>('random').disabled = rows.length < 1;
         if (!rows.length) {
-          $('out').innerHTML = r.watchlistCommon.length
+          $('out').innerHTML = list.length
             ? '<div class="empty"><b>Sin resultados</b></div>'
             : '<div class="empty"><b>Ninguna en común</b></div>';
           return;
@@ -548,7 +603,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
                   ${posterImg(f)}
                   <span class="go">Abrir en Letterboxd</span>
                 </div>
-                <div class="cap"><b title="${esc(f.title)}">${esc(f.title)}</b><span>${esc(yearAndLength(f))}</span><span title="${esc(f.director ?? '')}">${esc(f.director ?? '')}</span></div>
+                <div class="cap"><b title="${esc(f.title)}">${esc(f.title)}</b><span>${esc(yearAndLength(f))}</span><span title="${esc(f.director ?? '')}">${esc(f.director ?? '')}</span>${f.missing == null ? '' : `<span>${missingTag(f)}</span>`}</div>
               </a>`,
             )
             .join('')}</div>`;
@@ -557,7 +612,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
             .map(
               (f, i) => `<a class="row" href="${esc(f.url)}" target="_blank" rel="noopener" style="${delay(i)}">
                 <span class="thumb" style="${posterBg(f.title)}">${posterImg(f)}</span>
-                <span class="tt">${esc(f.title)}<small>${esc(f.director ?? '')}</small></span>
+                <span class="tt">${esc(f.title)}<small>${esc(f.director ?? '')}</small>${f.missing == null ? '' : `<small>${missingTag(f)}</small>`}</span>
                 <span class="yr">${esc(yearAndLength(f))}</span>
               </a>`,
             )
@@ -569,7 +624,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         $('pick-poster').style.cssText = posterBg(f.title);
         $('pick-poster').innerHTML = `<span class="t" aria-hidden="true">${esc(f.title)}</span>${posterImg(f)}`;
         $('pick-title').textContent = f.title;
-        $('pick-info').textContent = facts(yearAndLength(f), f.director);
+        $('pick-info').textContent = facts(yearAndLength(f), f.director, f.missing != null && `Falta ${missingName(f)}`);
         $<HTMLAnchorElement>('pick-link').href = f.url;
         $('pick-again').hidden = shown.length < 2;
         const dialog = $<HTMLDialogElement>('pick');
@@ -614,31 +669,62 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         btn.disabled = false;
       }
 
-      function show(r: Result) {
-        result = r;
-        document.body.classList.add('has-results');
-        for (const [k, user, url, wl, display] of [
-          ['a', r.userA, r.avatarA, r.watchlistTotalA, r.nameA],
-          ['b', r.userB, r.avatarB, r.watchlistTotalB, r.nameB],
-        ] as const) {
+      /** Dos perfiles: las fotos se acercan según cuánto comparten. */
+      function showPair([a, b]: Profile[], common: number) {
+        for (const [k, p] of [['a', a], ['b', b]] as const) {
           const name = $<HTMLAnchorElement>(`name-${k}`);
-          const differs = !!display && display.toLowerCase() !== user.toLowerCase();
-          name.textContent = differs ? display! : `@${user}`;
-          $(`handle-${k}`).textContent = differs ? `@${user} · ` : '';
-          name.href = `https://letterboxd.com/${encodeURIComponent(user)}/watchlist/`;
-          $(`wl-${k}`).textContent = String(wl);
-          $(`ph-${k}`).innerHTML = avatar(url, display || user);
-          $(`amb-${k}`).style.backgroundImage = url ? `url("${url}")` : 'none';
-          $(`amb-${k}`).style.backgroundColor = url ? '' : k === 'a' ? 'var(--orange)' : 'var(--blue)';
+          const differs = !!p.name && p.name.toLowerCase() !== p.user;
+          name.textContent = differs ? p.name : `@${p.user}`;
+          $(`handle-${k}`).textContent = differs ? `@${p.user} · ` : '';
+          name.href = `https://letterboxd.com/${p.user}/watchlist/`;
+          $(`wl-${k}`).textContent = String(p.total);
+          $(`ph-${k}`).innerHTML = avatar(p.avatar, displayName(p));
         }
         // Cuanto más en común (sobre la watchlist más corta), más se superponen las fotos.
-        const pct = r.watchlistCommon.length / (Math.min(r.watchlistTotalA, r.watchlistTotalB) || 1);
-        const meet = $('meet');
-        meet.style.setProperty('--shift', `${Math.round(8 + 42 * Math.min(1, pct / 0.5))}px`);
-        meet.classList.remove('go');
-        void meet.offsetWidth;
-        requestAnimationFrame(() => meet.classList.add('go'));
-        countUp($('badge-n'), r.watchlistCommon.length, 800);
+        const pct = common / (Math.min(a.total, b.total) || 1);
+        $('meet').style.setProperty('--shift', `${Math.round(8 + 42 * Math.min(1, pct / 0.5))}px`);
+      }
+
+      function showGroup(users: Profile[]) {
+        $('group').innerHTML = `
+          <div class="cluster">${users.map((p, i) => `<div class="ph" style="--c: ${COLORS[i]}">${avatar(p.avatar, displayName(p))}</div>`).join('')}</div>
+          <div class="total"><b id="total-n">0</b><span>en común</span></div>
+          <div class="people">${users
+            .map(
+              (p, i) => `<a href="https://letterboxd.com/${esc(p.user)}/watchlist/" target="_blank" rel="noopener">
+                <i class="dot" style="--c: ${COLORS[i]}"></i><span class="n">${esc(displayName(p))}</span><small>${p.total} en watchlist</small></a>`,
+            )
+            .join('')}</div>`;
+      }
+
+      function setTab(next: typeof tab) {
+        tab = next;
+        document.querySelectorAll<HTMLElement>('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tab === tab)));
+      }
+
+      function show(r: Result) {
+        result = r;
+        const isGroup = r.users.length > 2;
+        document.body.classList.add('has-results');
+        for (const [k, p, color] of [['a', r.users[0], 'var(--orange)'], ['b', r.users.at(-1)!, COLORS[r.users.length - 1]]] as const) {
+          $(`amb-${k}`).style.backgroundImage = p.avatar ? `url("${p.avatar}")` : 'none';
+          $(`amb-${k}`).style.backgroundColor = p.avatar ? '' : color;
+        }
+        const versus = $('versus');
+        versus.classList.toggle('many', isGroup);
+        if (isGroup) showGroup(r.users);
+        else showPair(r.users, r.common.length);
+        const moving = $(isGroup ? 'group' : 'meet');
+        moving.classList.remove('go');
+        void moving.offsetWidth;
+        requestAnimationFrame(() => moving.classList.add('go'));
+        countUp($(isGroup ? 'total-n' : 'badge-n'), r.common.length, 800);
+
+        $('tabs').hidden = !isGroup;
+        $('n-common').textContent = String(r.common.length);
+        $('n-almost').textContent = String(r.almost.length);
+        // Si no hay ninguna para todos, lo útil es lo que casi.
+        setTab(isGroup && !r.common.length && r.almost.length ? 'almost' : 'common');
 
         const warn = $('warnings');
         warn.hidden = !r.warnings.length;
@@ -656,27 +742,25 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         // Sin fichas (Wikidata caída) el filtro por duración no sirve.
         const length = $<HTMLSelectElement>('length');
         length.value = '';
-        length.hidden = !r.watchlistCommon.some((f) => f.duration);
+        length.hidden = ![...r.common, ...r.almost].some((f) => f.duration);
         render();
       }
 
-      type Progress = Record<'a' | 'b', { read: number; total: number } | undefined>;
+      type Progress = ({ read: number; total: number } | undefined)[];
       function showProgress(p: Progress) {
-        const both = [p.a, p.b];
-        const read = both.reduce((n, x) => n + (x?.read ?? 0), 0);
-        const total = both.reduce((n, x) => n + (x?.total ?? 0), 0);
-        // El total recién se sabe cuando llegó la primera página de los dos.
-        const known = both.every(Boolean);
+        const read = p.reduce((n, x) => n + (x?.read ?? 0), 0);
+        const total = p.reduce((n, x) => n + (x?.total ?? 0), 0);
+        // El total recién se sabe cuando llegó la primera página de todos.
+        const known = p.every(Boolean);
         $('bar').style.transform = `scaleX(${known ? read / total : 0})`;
         $('progress').textContent = !known ? 'Leyendo watchlists' : read < total ? `${read} de ${total} páginas` : 'Buscando afiches';
       }
 
       /** Lee la respuesta línea por línea: avance y, al final, el resultado. */
-      async function compare(a: string, b: string): Promise<Result> {
-        const res = await fetch(`/api/compare?${new URLSearchParams({ a, b })}`);
+      async function compare(users: string[]): Promise<Result> {
+        const res = await fetch(`/api/compare${linkParams(users)}`);
         if (!res.ok || !res.body) throw new Error('No se pudo comparar. Probá de nuevo.');
-        const progress: Progress = { a: undefined, b: undefined };
-        showProgress(progress);
+        const progress: Progress = users.map(() => undefined);
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let pending = '';
         while (true) {
@@ -688,13 +772,13 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
             const ev = JSON.parse(line);
             if (ev.error) throw new Error(ev.error);
             if (ev.result) return ev.result;
-            progress[ev.who as 'a' | 'b'] = { read: ev.read, total: ev.total };
+            progress[ev.who] = { read: ev.read, total: ev.total };
             showProgress(progress);
           }
         }
       }
 
-      async function run(a: string, b: string) {
+      async function run(users: string[]) {
         const btn = $<HTMLFormElement>('form-user').querySelector<HTMLButtonElement>('button[type=submit]')!;
         btn.disabled = true;
         btn.textContent = 'Comparando…';
@@ -703,8 +787,8 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
         $('skeleton').hidden = false;
         setStatus('');
         try {
-          showProgress({ a: undefined, b: undefined });
-          const data = await compare(a, b);
+          showProgress([undefined]);
+          const data = await compare(users);
           $('skeleton').hidden = true;
           show(data);
         } catch (e) {
@@ -718,21 +802,57 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       }
 
       const form = $<HTMLFormElement>('form-user');
+      const fields = $('fields');
+      const inputs = () => [...fields.querySelectorAll('input')];
+
+      /** Colores, numeración y botones según cuántos perfiles hay. */
+      function refreshFields() {
+        const all = [...fields.querySelectorAll<HTMLElement>('.field')];
+        all.forEach((field, i) => {
+          field.style.setProperty('--c', COLORS[i]);
+          const input = field.querySelector('input')!;
+          input.placeholder = `Usuario ${i + 1}`;
+          input.setAttribute('aria-label', `Usuario ${i + 1}`);
+        });
+        form.classList.toggle('many', all.length > 2);
+        $('add').hidden = all.length >= COLORS.length;
+      }
+
+      function addField(value = '') {
+        const field = document.createElement('div');
+        field.className = 'field';
+        field.innerHTML = `<span class="pin"></span><input autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button class="remove" type="button" aria-label="Quitar perfil"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>`;
+        const input = field.querySelector('input')!;
+        input.value = value;
+        field.querySelector('button')!.addEventListener('click', () => {
+          field.remove();
+          refreshFields();
+        });
+        fields.append(field);
+        refreshFields();
+        return input;
+      }
+      $('add').addEventListener('click', () => addField().focus());
+
       form.addEventListener('submit', (ev) => {
         ev.preventDefault();
-        const fd = new FormData(form);
-        const a = String(fd.get('a')).trim();
-        const b = String(fd.get('b')).trim();
-        history.replaceState(null, '', `?${new URLSearchParams({ a, b })}`);
-        run(a, b);
+        const users = inputs().map((i) => i.value.trim()).filter(Boolean);
+        history.replaceState(null, '', linkParams(users));
+        run(users);
       });
       $('swap').addEventListener('click', () => {
-        const ia = form.elements.namedItem('a') as HTMLInputElement;
-        const ib = form.elements.namedItem('b') as HTMLInputElement;
+        const [ia, ib] = inputs();
         [ia.value, ib.value] = [ib.value, ia.value];
       });
       $('filter').addEventListener('input', render);
       $('length').addEventListener('change', render);
+      document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) =>
+        b.addEventListener('click', () => {
+          setTab(b.dataset.tab as typeof tab);
+          render();
+        }),
+      );
       $('pick-close').addEventListener('click', () => $<HTMLDialogElement>('pick').close());
       $('pick').addEventListener('click', (e) => {
         if (e.target === e.currentTarget) $<HTMLDialogElement>('pick').close();
@@ -761,7 +881,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       let copied: ReturnType<typeof setTimeout>;
       $('copy').addEventListener('click', async () => {
         if (!result) return;
-        const link = `${location.origin}/?${new URLSearchParams({ a: result.userA, b: result.userB })}`;
+        const link = `${location.origin}/${linkParams(result.users.map((u) => u.user))}`;
         const btn = $('copy');
         const label = btn.querySelector('span')!;
         try {
@@ -797,6 +917,7 @@ const description = pair ? 'Las que están en las dos watchlists.' : 'Las pelis 
       });
 
       const p = new URLSearchParams(location.search);
+      for (const k of ['c', 'd']) if (p.get(k)?.trim()) addField(p.get(k)!);
       if (p.get('a') && p.get('b')) form.requestSubmit();
     </script>
   </body>

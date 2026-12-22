@@ -44,6 +44,18 @@ export function normalizeUsername(input: string): string {
   return s.toLowerCase();
 }
 
+export const MAX_USERS = 4;
+
+/** Usuarios de un link `?a=&b=&c=&d=`, normalizados. Los vacíos se ignoran. */
+export function parseUsers(params: URLSearchParams): string[] {
+  const raw = ['a', 'b', 'c', 'd'].map((k) => params.get(k) ?? '').filter((s) => s.trim());
+  const users = raw.map(normalizeUsername);
+  if (users.length < 2) throw new LetterboxdError('Hacen falta al menos dos usuarios', 400);
+  const repeated = users.find((u, i) => users.indexOf(u) !== i);
+  if (repeated) throw new LetterboxdError(`Pusiste dos veces a "${repeated}"`, 400);
+  return users;
+}
+
 function decodeEntities(s: string): string {
   return s
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
@@ -175,15 +187,34 @@ export interface ListResult {
 /** Páginas leídas y totales hasta el momento. */
 export type OnProgress = (read: number, total: number) => void;
 
-/** Páginas que se piden a la vez: más rápido sin exigirle de más a Letterboxd. */
+/** Deja pasar hasta `max` tareas a la vez; las demás esperan su turno. */
+export function createGate(max: number) {
+  let free = max;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (free > 0) free--;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
+  };
+}
+export type Gate = ReturnType<typeof createGate>;
+
+/** Páginas de una misma lista que se piden a la vez: más rápido sin exigirle de más a Letterboxd. */
 const PARALLEL_PAGES = 3;
 
 /**
  * Todas las pelis de una lista del usuario: vistas ('films') o watchlist.
  * Si Letterboxd bloquea alguna página después de la primera, deja de pedir y devuelve lo leído.
+ * `gate` limita los pedidos cuando se leen varias listas a la vez.
  */
-export async function fetchList(username: string, list: ListKind, onProgress?: OnProgress): Promise<ListResult> {
-  const first = await fetchPage(username, 1, list);
+export async function fetchList(username: string, list: ListKind, onProgress?: OnProgress, gate: Gate = (task) => task()): Promise<ListResult> {
+  const first = await gate(() => fetchPage(username, 1, list));
   const last = parseLastPage(first);
   /** Por número de página, para conservar el orden aunque lleguen salteadas. */
   const byPage: string[] = [first];
@@ -196,7 +227,7 @@ export async function fetchList(username: string, list: ListKind, onProgress?: O
       const page = next++;
       try {
         await new Promise((r) => setTimeout(r, 300));
-        byPage[page - 1] = await fetchPage(username, page, list);
+        byPage[page - 1] = await gate(() => fetchPage(username, page, list));
         onProgress?.(++read, last);
       } catch (err) {
         stopped = true;

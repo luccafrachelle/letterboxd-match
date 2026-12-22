@@ -1,4 +1,4 @@
-import { cachedWatchlist, commonFilms } from './compare.ts';
+import { matchFilms, readWatchlists } from './compare.ts';
 
 export interface ShareSide {
   name: string;
@@ -6,8 +6,7 @@ export interface ShareSide {
 }
 
 export interface ShareData {
-  a: ShareSide;
-  b: ShareSide;
+  sides: ShareSide[];
   /** null si no se pudo saber con certeza: mejor sin número que con uno equivocado. */
   count: number | null;
 }
@@ -16,21 +15,19 @@ export interface ShareData {
  * Lo que muestra la vista previa del link. WhatsApp y compañía esperan pocos segundos, así que pasado `ms`
  * sale sin fotos ni número. Quien comparte acaba de comparar: casi siempre está en caché.
  */
-export async function shareData(userA: string, userB: string, ms: number): Promise<ShareData> {
-  const fallback: ShareData = { a: { name: userA, avatar: null }, b: { name: userB, avatar: null }, count: null };
+export async function shareData(users: string[], ms: number): Promise<ShareData> {
+  const fallback: ShareData = { sides: users.map((name) => ({ name, avatar: null })), count: null };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), ms);
   });
-  const lists = Promise.all([cachedWatchlist(userA), cachedWatchlist(userB)]).catch(() => null);
+  const lists = readWatchlists(users).catch(() => null);
   const ready = await Promise.race([lists, timeout]);
   clearTimeout(timer);
   if (!ready) return fallback;
-  const [a, b] = ready;
-  const complete = a.pagesRead === a.pagesTotal && b.pagesRead === b.pagesTotal;
+  const complete = ready.every((l) => l.pagesRead === l.pagesTotal);
   return {
-    a: { name: a.name ?? userA, avatar: a.avatar },
-    b: { name: b.name ?? userB, avatar: b.avatar },
-    count: complete ? commonFilms(a.films, b.films).length : null,
+    sides: ready.map((l, i) => ({ name: l.name ?? users[i], avatar: l.avatar })),
+    count: complete ? matchFilms(ready.map((l) => l.films)).common.length : null,
   };
 }
