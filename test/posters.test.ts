@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { withPosters } from '../src/lib/posters.ts';
+
+type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>;
+const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+const thumb = (source: string) => ({ thumbnail: { source, width: 300, height: 450 } });
+
+/** Reemplaza fetch: el CDN de Letterboxd no tiene nada, salvo que el test diga otra cosa. */
+function mock(h: { cdn?: Handler; wikidata?: Handler; wiki?: Handler }) {
+  const calls = { cdn: 0, wikidata: 0, wiki: 0 };
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const kind = url.host === 'a.ltrbxd.com' ? 'cdn' : url.host === 'query.wikidata.org' ? 'wikidata' : 'wiki';
+    calls[kind]++;
+    return h[kind]?.(url, init) ?? new Response('', { status: 403 });
+  }) as typeof fetch;
+  return calls;
+}
+const film = (slug: string, title: string, year: number) => ({ title, year, url: `https://letterboxd.com/film/${slug}/` });
+const cdn = () => ['https://a.ltrbxd.com/resized/film-poster/1/1-x.jpg'];
+const sparql = (rows: [string, string][]) =>
+  json({ results: { bindings: rows.map(([s, t]) => ({ s: { value: s }, title: { value: t } })) } });
+
+test('usa el poster de Letterboxd si existe, sin consultar nada más', async () => {
+  const calls = mock({ cdn: () => new Response('', { headers: { 'content-type': 'image/jpeg' } }) });
+  const [f] = await withPosters([film('t-cdn', 'X', 2000)], cdn);
+  assert.equal(f.poster, cdn()[0]);
+  assert.equal(calls.wikidata + calls.wiki, 0);
+});
+
+test('resuelve por identificador de Letterboxd en una sola consulta y acepta thumb.wikimedia.org', async () => {
+  const calls = mock({
+    wikidata: () => sparql([['t-achmed', 'Achmed'], ['t-hud', 'Hud']]),
+    wiki: () => json({ query: { pages: [
+      { title: 'Achmed', ...thumb('https://thumb.wikimedia.org/a.png?utm_source=x') },
+      { title: 'Hud', ...thumb('https://upload.wikimedia.org/h.jpg') },
+    ] } }),
+  });
+  const out = await withPosters([film('t-achmed', 'Achmed', 1926), film('t-hud', 'Hud', 1994)], cdn);
+  assert.deepEqual(out.map((f) => f.poster), ['https://thumb.wikimedia.org/a.png', 'https://upload.wikimedia.org/h.jpg']);
+  assert.deepEqual([calls.wikidata, calls.wiki], [1, 1]);
+});
+
+test('si Wikidata no la tiene, busca por título y prefiere la película a la novela', async () => {
+  mock({
+    wikidata: () => sparql([]),
+    wiki: (u) => u.searchParams.get('list') === 'search'
+      ? json({ query: { search: [{ title: 'Cuckoo (novel)' }, { title: 'Cuckoo (film)' }, { title: 'Cuckoo' }] } })
+      : json({ query: { pages: [{ title: u.searchParams.get('titles'), ...thumb(`https://upload.wikimedia.org/${u.searchParams.get('titles')}.jpg`) }] } }),
+  });
+  const [f] = await withPosters([film('t-cuckoo', 'Cuckoo', 1975)], cdn);
+  assert.equal(f.poster, 'https://upload.wikimedia.org/Cuckoo (film).jpg');
+});
+
+test('no toma la película homónima de otro año', async () => {
+  mock({
+    wikidata: () => sparql([]),
+    wiki: () => json({ query: { search: [{ title: 'Drive (1997 film)' }] } }),
+  });
+  const [f] = await withPosters([film('t-drive', 'Drive', 2011)], cdn);
+  assert.equal(f.poster, null);
+});
+
+test('una falla de red no queda guardada: la próxima comparación reintenta', async () => {
+  const films = [film('t-retry', 'Retry', 2001)];
+  mock({ wikidata: () => { throw new Error('caído'); }, wiki: () => { throw new Error('caído'); } });
+  assert.equal((await withPosters(films, cdn))[0].poster, null);
+  mock({
+    wikidata: () => sparql([['t-retry', 'Retry']]),
+    wiki: () => json({ query: { pages: [{ title: 'Retry', ...thumb('https://upload.wikimedia.org/r.jpg') }] } }),
+  });
+  assert.equal((await withPosters(films, cdn))[0].poster, 'https://upload.wikimedia.org/r.jpg');
+});

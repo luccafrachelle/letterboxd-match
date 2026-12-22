@@ -207,6 +207,7 @@ const b = Astro.url.searchParams.get('b') ?? '';
       .poster .t { position: relative; font: 400 1.3rem/1.05 'Instrument Serif', serif; color: #fff; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
       .poster img.pst { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; opacity: 0; transition: opacity 0.5s ease; }
       .poster img.pst.ok { opacity: 1; }
+      .poster img.pst.wide { object-fit: contain; }
       .poster::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); pointer-events: none; }
       .poster .go { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; font-size: 0.8rem; font-weight: 600; color: #fff; background: rgba(0,0,0,0.5); opacity: 0; transition: opacity 0.25s; }
       .film:hover .poster { transform: translateY(-5px); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18), 0 22px 40px -18px rgba(0,0,0,0.95); }
@@ -375,18 +376,28 @@ const b = Astro.url.searchParams.get('b') ?? '';
         return `background: linear-gradient(${140 + (h % 50)}deg, ${light}, ${dark} 78%)`;
       };
       const safePoster = (u: string | null | undefined): u is string =>
-        !!u && /^https:\/\/(a\.ltrbxd\.com\/resized\/film-poster|upload\.wikimedia\.org)\//.test(u);
-      // Si la imagen no carga, se saca y queda el afiche generado de fondo.
+        !!u && /^https:\/\/(a\.ltrbxd\.com\/resized\/film-poster|(upload|thumb)\.wikimedia\.org)\//.test(u);
+      // Mientras la imagen no carga se ve el afiche generado de fondo.
       const posterImg = (f: Film) =>
         safePoster(f.poster) ? `<img class="pst" src="${esc(f.poster)}" alt="" decoding="async" referrerpolicy="no-referrer" />` : '';
       document.addEventListener('load', (e) => {
         const t = e.target as HTMLElement;
-        if (t instanceof HTMLImageElement && t.classList.contains('pst')) t.classList.add('ok');
+        if (t instanceof HTMLImageElement && t.classList.contains('pst')) {
+          // Afiches apaisados: enteros sobre el fondo generado, en vez de recortados.
+          if (t.naturalWidth > t.naturalHeight) t.classList.add('wide');
+          t.classList.add('ok');
+        }
       }, true);
       document.addEventListener('error', (e) => {
         const img = e.target as HTMLElement;
         if (!(img instanceof HTMLImageElement)) return;
-        if (img.classList.contains('pst')) img.remove();
+        if (img.classList.contains('pst')) {
+          // Wikimedia limita las ráfagas (429): se reintenta con espera creciente antes de rendirse.
+          const n = Number(img.dataset.try ?? 0);
+          if (n >= 4) return img.remove();
+          img.dataset.try = String(n + 1);
+          setTimeout(() => { if (img.isConnected) img.src = img.src; }, 1500 * 2 ** n + Math.random() * 800);
+        }
         else if (img.classList.contains('av-img')) img.replaceWith(img.dataset.i ?? '');
       }, true);
 

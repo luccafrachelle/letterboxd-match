@@ -29,4 +29,4 @@ node scripts/common.ts usuarioA usuarioB [salida.xlsx]
 ## Notas
 
 - Las watchlists se leen completas desde los perfiles públicos.
-- Los posters salen del CDN de imágenes de Letterboxd; si no está ahí se usa la imagen del artículo de Wikipedia, y si tampoco, un afiche generado.
+- Los posters salen del CDN de imágenes de Letterboxd; si no está ahí se usa la imagen del artículo de Wikipedia (encontrado por el identificador de Letterboxd en Wikidata), y si tampoco, un afiche generado.

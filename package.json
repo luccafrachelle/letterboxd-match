@@ -6,7 +6,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "common": "node scripts/common.ts"
+    "common": "node scripts/common.ts",
+    "test": "node --test test/*.test.ts"
   },
   "dependencies": {
     "@astrojs/vercel": "^11.0.22",
