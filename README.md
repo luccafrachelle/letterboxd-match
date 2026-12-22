@@ -3,7 +3,7 @@
 Poné dos perfiles de Letterboxd y encontrá las pelis que están en la **watchlist de los dos**.
 Muestra los posters, deja buscar, ordenar, filtrar por duración, elegir una al azar y descargar la lista en Excel.
 
-Link compartible: `/?a=usuario1&b=usuario2`.
+Link compartible: `/?a=usuario1&b=usuario2`. Al pegarlo en un chat muestra una vista previa con las dos fotos y cuántas hay en común.
 
 ## Desarrollo
 

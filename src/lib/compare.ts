@@ -44,7 +44,7 @@ export function commonFilms(a: Film[], b: Film[]): Film[] {
 const TTL_SECONDS = 10 * 60;
 
 /** Caché compartida entre instancias en Vercel; en local vive en memoria. Si falla, se lee de Letterboxd. */
-async function cachedWatchlist(user: string, onProgress?: OnProgress): Promise<ListResult> {
+export async function cachedWatchlist(user: string, onProgress?: OnProgress): Promise<ListResult> {
   const cache = getCache({ namespace: 'watchlist-v1' });
   const hit = (await cache.get(user).catch(() => null)) as ListResult | null | undefined;
   if (hit) {

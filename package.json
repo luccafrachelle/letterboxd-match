@@ -11,7 +11,10 @@
   },
   "dependencies": {
     "@astrojs/vercel": "^11.0.22",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
     "@vercel/functions": "^3.13.0",
+    "@vercel/og": "^1.4.0",
     "astro": "^7.4.13",
     "exceljs": "^4.4.0"
   },
