@@ -141,8 +141,8 @@ export function parseLastPage(html: string): number {
   return pages.length ? Math.max(1, ...pages) : 1;
 }
 
-/** Una página normal tarda menos de 2 s; a veces un pedido queda colgado. */
-const PAGE_TIMEOUT_MS = 8000;
+/** Una página normal tarda unos 0,3 s; a veces un pedido queda colgado y conviene reintentar pronto. */
+const PAGE_TIMEOUT_MS = 3000;
 
 export type ListKind = 'films' | 'watchlist';
 
